@@ -1,0 +1,5 @@
+build/
+.agents/
+.claude/
+.skills/
+.DS_Store

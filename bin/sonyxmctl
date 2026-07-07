@@ -1,0 +1,18 @@
+#!/bin/sh
+# Wrapper: launches sonyxmctl.app via LaunchServices (required for classic
+# Bluetooth on macOS 26+) and prints its output.
+# Usage: sonyxmctl <nc|ambient|off|cycle|list> [target]
+APP="$(cd "$(dirname "$0")/.." && pwd)/build/sonyxmctl.app"
+[ -d "$APP" ] || { echo "error: $APP not built - run: cmake -B build && cmake --build build" >&2; exit 1; }
+
+if [ "$1" = "list" ]; then
+    # list doesn't need the LaunchServices dance
+    exec "$APP/Contents/MacOS/sonyxmctl" "$@"
+fi
+
+OUT=$(mktemp) ERR=$(mktemp)
+trap 'rm -f "$OUT" "$ERR"' EXIT
+open -W "$APP" --stdout "$OUT" --stderr "$ERR" --args "$@"
+cat "$OUT"
+cat "$ERR" >&2
+[ -s "$ERR" ] && exit 1 || exit 0

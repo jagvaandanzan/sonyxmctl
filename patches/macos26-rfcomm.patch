@@ -1,0 +1,41 @@
+diff --git a/libmdr/src/Platform/MacOS/PlatformMacOS.mm b/libmdr/src/Platform/MacOS/PlatformMacOS.mm
+index 54dcaa0..8bc96a2 100644
+--- a/libmdr/src/Platform/MacOS/PlatformMacOS.mm
++++ b/libmdr/src/Platform/MacOS/PlatformMacOS.mm
+@@ -104,16 +104,19 @@ - (void)connectToAddress:(NSString *)address serviceUUID:(NSString *)uuidString
+     }
+     
+     IOBluetoothRFCOMMChannel *channel = nil;
+-    // Async open
+-    IOReturn result = [device openRFCOMMChannelAsync:&channel withChannelID:channelID delegate:self];
+-    
++    // Sync open: on macOS 26 the async variant's completion callback never fires
++    // (bluetoothd never receives the open request); the sync variant works.
++    IOReturn result = [device openRFCOMMChannelSync:&channel withChannelID:channelID delegate:self];
++
+     if (result != kIOReturnSuccess) {
+         self.lastError = [NSString stringWithFormat:@"Failed to open RFCOMM channel: 0x%x", result];
+         self.isConnecting = NO;
+         return;
+     }
+-    
++
+     self.rfcommChannel = channel;
++    self.isConnected = YES;
++    self.isConnecting = NO;
+ }
+ 
+ - (void)disconnect {
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b4d921..0000000 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -62,4 +62,7 @@ endif()
+ 
+ include(tooling/Codegen.cmake)
+ add_subdirectory(libmdr)
+-add_subdirectory(client)
++option(MDR_BUILD_CLIENT "Build the GUI client" ON)
++if (MDR_BUILD_CLIENT)
++    add_subdirectory(client)
++endif()
