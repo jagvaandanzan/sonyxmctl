@@ -1,18 +1,59 @@
 #!/bin/sh
-# Wrapper: launches sonyxmctl.app via LaunchServices (required for classic
-# Bluetooth on macOS 26+) and prints its output.
-# Usage: sonyxmctl <nc|ambient|off|cycle|list> [target]
+# Wrapper: talks to a persistent sonyxmctl daemon that stays connected to the
+# headphones, so each press is ~instant. The daemon is a LaunchServices .app
+# (required for classic Bluetooth on macOS 26+); this wrapper starts it on demand
+# and then forwards commands over a Unix socket via the fast, Bluetooth-free
+# `client` mode.
+# Usage: sonyxmctl <nc|ambient|off|cycle|list|stop> [target]
 APP="$(cd "$(dirname "$0")/.." && pwd)/build/sonyxmctl.app"
+BIN="$APP/Contents/MacOS/sonyxmctl"
 [ -d "$APP" ] || { echo "error: $APP not built - run: cmake -B build && cmake --build build" >&2; exit 1; }
 
-if [ "$1" = "list" ]; then
-    # list doesn't need the LaunchServices dance
-    exec "$APP/Contents/MacOS/sonyxmctl" "$@"
+# Daemon and client must agree on the socket path.
+SOCK="${SONYXMCTL_SOCK:-$HOME/.sonyxmctl.sock}"
+export SONYXMCTL_SOCK="$SOCK"
+
+cmd=$1
+
+# `list` doesn't need the daemon (or the LaunchServices dance).
+if [ "$cmd" = "list" ]; then
+    exec "$BIN" list
 fi
 
-OUT=$(mktemp) ERR=$(mktemp)
-trap 'rm -f "$OUT" "$ERR"' EXIT
-open -W "$APP" --stdout "$OUT" --stderr "$ERR" --args "$@"
-cat "$OUT"
-cat "$ERR" >&2
-[ -s "$ERR" ] && exit 1 || exit 0
+# `stop` shuts the daemon down (releases the headphones for the phone/web app).
+if [ "$cmd" = "stop" ]; then
+    "$BIN" client stop >/dev/null 2>&1
+    exit 0
+fi
+
+if [ -z "$cmd" ]; then
+    echo "usage: sonyxmctl <nc|ambient|off|cycle|list|stop> [target]" >&2
+    exit 2
+fi
+
+target="${2:-$SONYXMCTL_DEVICE}"
+
+# Fast path: forward to a running daemon.
+out=$("$BIN" client "$cmd"); rc=$?
+
+# rc == 3 means no daemon is listening yet: start it and retry.
+if [ "$rc" -eq 3 ]; then
+    if [ -z "$target" ]; then
+        echo "error: no target MAC (pass one or set \$SONYXMCTL_DEVICE). Try: sonyxmctl list" >&2
+        exit 2
+    fi
+    # Launch the daemon via LaunchServices (classic Bluetooth needs an .app).
+    # Its log lands in ~/.sonyxmctl.log for debugging.
+    open "$APP" --stderr "$HOME/.sonyxmctl.log" --args daemon "$target"
+    # Wait for it to bind the socket (it binds before connecting Bluetooth).
+    i=0
+    while [ ! -S "$SOCK" ]; do
+        i=$((i + 1))
+        [ "$i" -ge 50 ] && { echo "error: daemon did not start" >&2; exit 1; }
+        sleep 0.1
+    done
+    out=$("$BIN" client "$cmd"); rc=$?
+fi
+
+[ -n "$out" ] && printf '%s\n' "$out"
+exit "$rc"

@@ -3,12 +3,15 @@
 Switch your Sony headphones' listening mode (Noise Cancelling / Ambient Sound / Off) from the macOS command line — or a global keyboard shortcut. No official Sony app exists for the Mac; this fills that gap for one specific, everyday action.
 
 ```
-sonyxmctl cycle AA:BB:CC:DD:EE:FF     # nc -> ambient -> off -> nc, like the NC/AMB button
+sonyxmctl cycle AA:BB:CC:DD:EE:FF     # toggle nc <-> ambient
 sonyxmctl nc AA:BB:CC:DD:EE:FF        # noise cancelling
 sonyxmctl ambient AA:BB:CC:DD:EE:FF   # ambient sound
 sonyxmctl off AA:BB:CC:DD:EE:FF
 sonyxmctl list                        # find your headphones' MAC address
+sonyxmctl stop                        # stop the background daemon, release the headphones
 ```
+
+The first press starts a small background daemon that stays connected to the headphones, so every press after it is **near-instant** (~0.5 s instead of ~4–5 s).
 
 Tested with the **WH-1000XM6** on macOS 26 (Tahoe). Any device supported by [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient)'s v2 protocol (XM5/XM6-era) should work — this tool is a thin CLI on top of that project's `libmdr` protocol library.
 
@@ -36,18 +39,25 @@ First run: macOS will ask to let the app (or your terminal) use **Bluetooth** �
 
 1. Open the **Shortcuts** app → new shortcut → add a **Run Shell Script** action:
    ```sh
-   open -W /path/to/sonyxmctl/build/sonyxmctl.app --args cycle AA:BB:CC:DD:EE:FF
+   /path/to/sonyxmctl/bin/sonyxmctl cycle AA:BB:CC:DD:EE:FF
+   ```
+   Use the `bin/sonyxmctl` wrapper (not a raw `open -W … --args …` command): it starts the background daemon on first use and forwards every press to it, so presses are near-instant. It also retries the connection automatically — the first RFCOMM open often times out when the headphones have been idle.
+
+   Shortcuts needs the **absolute** path to the wrapper. To find it, run this in the repo folder and paste the result:
+   ```sh
+   echo "$(pwd)/bin/sonyxmctl"
    ```
 2. Click the ⓘ info panel → **Add Keyboard Shortcut** → press your combo (e.g. ⌃⌥⌘N).
 3. Press it from anywhere. First press: allow the Bluetooth permission prompt.
 
-One `cycle` hotkey mirrors the headphones' own NC/AMB button. For dedicated keys, make three shortcuts with `nc` / `ambient` / `off`.
+One `cycle` hotkey toggles between `nc` and `ambient` (it never turns the feature off). For dedicated keys, make three shortcuts with `nc` / `ambient` / `off`.
 
 ## Things to know
 
-- **~3–4 s latency per press** — each invocation opens a fresh Bluetooth connection, switches the mode, and exits. The headphones announce the change.
-- **One controller at a time.** Sony firmware accepts a single control connection: if the [web client](https://mos9527.com/SonyHeadphonesClient/) or the Sound Connect phone app is connected, sonyxmctl times out (and vice versa). It fails harmlessly after ~15 s if the headphones are off.
+- **First press ~5 s, then ~0.5 s per press.** The first press starts a daemon that connects once and stays connected (a periodic keepalive stops the headphones from dropping the idle channel); later presses just talk to it over a Unix socket. The headphones announce each change.
+- **One controller at a time.** Sony firmware accepts a single control connection — and the daemon *holds* it while running. If the [web client](https://mos9527.com/SonyHeadphonesClient/) or the Sound Connect phone app needs to connect, run `sonyxmctl stop` first (and vice versa: if another controller is connected, sonyxmctl times out). It fails harmlessly after ~15 s if the headphones are off.
 - The `.app` + `open` dance is **required**, not cosmetic — see below.
+- The daemon logs to `~/.sonyxmctl.log` — check it first when something misbehaves.
 
 ## Why an .app bundle? (macOS 26 notes)
 
@@ -65,6 +75,9 @@ Also included: an experimental **BLE (GATT) backend** (`src/BLEConnection.mm`, u
 | Dies instantly, exit 134, no output | Bluetooth TCC: grant your terminal (and/or the app) Bluetooth in System Settings → Privacy & Security → Bluetooth. |
 | `connect timed out` when run directly from a terminal | Expected on macOS 26 — classic Bluetooth requires the `open sonyxmctl.app --args …` launch path (use `bin/sonyxmctl`). |
 | `connect timed out` via the app | Headphones off/out of range, or another controller (web client, Sound Connect on your phone) holds the connection. |
+| `Failed to open RFCOMM channel: 0xe00002bc` | Transient: the first channel-open after the headphones sit idle times out; an immediate retry succeeds. `bin/sonyxmctl` retries automatically — if you call `open -W … --args …` directly (e.g. in a Shortcuts action), switch to the wrapper. |
+| `init failed`, or presses stop working after a rebuild | Stale daemon (e.g. still running an old binary). Run `sonyxmctl stop` and press again — the next press starts a fresh one. |
+| Phone / web client can't connect | The daemon is holding the control connection. Run `sonyxmctl stop` to release it. |
 | `Service not found on device` | Device not paired, or an unsupported (v1-protocol) model like the XM3/XM4. |
 
 ## Credits
