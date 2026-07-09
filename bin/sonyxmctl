@@ -4,7 +4,7 @@
 # (required for classic Bluetooth on macOS 26+); this wrapper starts it on demand
 # and then forwards commands over a Unix socket via the fast, Bluetooth-free
 # `client` mode.
-# Usage: sonyxmctl <nc|ambient|off|cycle|list|stop> [target]
+# Usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop> [target]
 APP="$(cd "$(dirname "$0")/.." && pwd)/build/sonyxmctl.app"
 BIN="$APP/Contents/MacOS/sonyxmctl"
 [ -d "$APP" ] || { echo "error: $APP not built - run: cmake -B build && cmake --build build" >&2; exit 1; }
@@ -27,7 +27,7 @@ if [ "$cmd" = "stop" ]; then
 fi
 
 if [ -z "$cmd" ]; then
-    echo "usage: sonyxmctl <nc|ambient|off|cycle|list|stop> [target]" >&2
+    echo "usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop> [target]" >&2
     exit 2
 fi
 

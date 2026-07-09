@@ -1,5 +1,5 @@
 // sonyxmctl - set Sony headphone listening mode from the command line / a hotkey.
-// Usage: sonyxmctl <nc|ambient|off|cycle|list> [target]
+// Usage: sonyxmctl <nc|ambient|off|cycle|cinema|list> [target]
 //   target: classic Bluetooth MAC (AA:BB:..) or BLE device name; also $SONYXMCTL_DEVICE.
 //
 // IMPORTANT: on macOS 26+ this must run as a LaunchServices app to use classic
@@ -137,6 +137,30 @@ static bool connectInit(MDRConnection* conn, const char* target, const char* ser
 static bool applyMode(mdr::MDRHeadphones& hp, MDRConnection* conn, const char* cmd, std::string& resp)
 {
     using enum mdr::v2::t1::NcAsmMode;
+
+    // Cinema (spatial upmix) is an independent on/off toggle, orthogonal to the
+    // NC/ASM listening mode - `cinema` flips it relative to the device's current.
+    if (!strcmp(cmd, "cinema"))
+    {
+        bool on = !hp.mUpmixCinemaEnabled.current;
+        hp.mUpmixCinemaEnabled.desired = on;
+        const char* label = on ? "cinema on" : "cinema off";
+        if (!hp.IsDirty())
+        {
+            resp = std::string("already ") + label;
+            return true;
+        }
+        if (hp.Invoke(hp.RequestCommitV2()) != MDR_RESULT_OK ||
+            pump(hp, conn, MDR_HEADPHONES_TASK_COMMIT_OK, 2500))
+        {
+            resp = "error: commit failed";
+            return false;
+        }
+        tlog("commit done");
+        resp = label;
+        return true;
+    }
+
     bool isNc = !strcmp(cmd, "nc");
     bool isAmb = !strcmp(cmd, "ambient");
     bool isOff = !strcmp(cmd, "off");
@@ -442,7 +466,7 @@ static int runDaemon(const char* target, const char* serviceUUID)
         {
             resp = connected ? "ready" : "idle";
         }
-        else if (line == "nc" || line == "ambient" || line == "off" || line == "cycle")
+        else if (line == "nc" || line == "ambient" || line == "off" || line == "cycle" || line == "cinema")
         {
             // The device wedges a held link every minute or two (stops ACKing) and
             // takes a few seconds to accept a fresh connect afterwards. A press
@@ -524,9 +548,10 @@ int main(int argc, char** argv)
     {
         const char* cmd = argc > 2 ? argv[2] : "";
         if (strcmp(cmd, "nc") && strcmp(cmd, "ambient") && strcmp(cmd, "off") &&
-            strcmp(cmd, "cycle") && strcmp(cmd, "ping") && strcmp(cmd, "stop") && strcmp(cmd, "quit"))
+            strcmp(cmd, "cycle") && strcmp(cmd, "cinema") && strcmp(cmd, "ping") &&
+            strcmp(cmd, "stop") && strcmp(cmd, "quit"))
         {
-            fprintf(stderr, "usage: sonyxmctl client <nc|ambient|off|cycle|ping|stop>\n");
+            fprintf(stderr, "usage: sonyxmctl client <nc|ambient|off|cycle|cinema|ping|stop>\n");
             return 2;
         }
         return runClient(cmd);
@@ -539,10 +564,11 @@ int main(int argc, char** argv)
     bool isAmb = !strcmp(mode, "ambient");
     bool isOff = !strcmp(mode, "off");
     bool isCycle = !strcmp(mode, "cycle");
-    if (!isList && !isNc && !isAmb && !isOff && !isCycle)
+    bool isCinema = !strcmp(mode, "cinema");
+    if (!isList && !isNc && !isAmb && !isOff && !isCycle && !isCinema)
     {
         fprintf(stderr,
-                "usage: sonyxmctl <nc|ambient|off|cycle|list> [target]\n"
+                "usage: sonyxmctl <nc|ambient|off|cycle|cinema|list> [target]\n"
                 "  target: classic MAC (AA:BB:..) or BLE name; also $SONYXMCTL_DEVICE.\n"
                 "  Run `sonyxmctl list` to find your headphones' MAC.\n");
         return 2;

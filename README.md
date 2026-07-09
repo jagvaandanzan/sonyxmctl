@@ -1,12 +1,13 @@
 # sonyxmctl
 
-Switch your Sony headphones' listening mode (Noise Cancelling / Ambient Sound / Off) from the macOS command line — or a global keyboard shortcut. No official Sony app exists for the Mac; this fills that gap for one specific, everyday action.
+Switch your Sony headphones' listening mode (Noise Cancelling / Ambient Sound / Off) — and toggle Cinema (spatial upmix) — from the macOS command line, or a global keyboard shortcut. No official Sony app exists for the Mac; this fills that gap for the everyday actions.
 
 ```
 sonyxmctl cycle AA:BB:CC:DD:EE:FF     # toggle nc <-> ambient
 sonyxmctl nc AA:BB:CC:DD:EE:FF        # noise cancelling
 sonyxmctl ambient AA:BB:CC:DD:EE:FF   # ambient sound
 sonyxmctl off AA:BB:CC:DD:EE:FF
+sonyxmctl cinema AA:BB:CC:DD:EE:FF    # toggle Cinema (spatial upmix) on/off
 sonyxmctl list                        # find your headphones' MAC address
 sonyxmctl stop                        # stop the background daemon, release the headphones
 ```
@@ -50,7 +51,7 @@ First run: macOS will ask to let the app (or your terminal) use **Bluetooth** �
 2. Click the ⓘ info panel → **Add Keyboard Shortcut** → press your combo (e.g. ⌃⌥⌘N).
 3. Press it from anywhere. First press: allow the Bluetooth permission prompt.
 
-One `cycle` hotkey toggles between `nc` and `ambient` (it never turns the feature off). For dedicated keys, make three shortcuts with `nc` / `ambient` / `off`.
+One `cycle` hotkey toggles between `nc` and `ambient` (it never turns the feature off). For dedicated keys, make separate shortcuts with `nc` / `ambient` / `off` / `cinema`. `cinema` toggles Cinema (spatial upmix), which is independent of the listening mode — you can have it on with NC or Ambient.
 
 ## Things to know
 
