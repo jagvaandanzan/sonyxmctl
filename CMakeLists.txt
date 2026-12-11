@@ -33,13 +33,17 @@ add_custom_command(TARGET sonyxmctl POST_BUILD
 # bundle, because LaunchServices hands `open` of an already-running bundle to
 # that instance: one bundle can't be both the daemon and the GUI. It drives the
 # daemon over its socket and carries sonyxmctl.app inside as its helper.
-add_executable(XMControl MACOSX_BUNDLE src/gui/App.mm src/Client.cpp)
+add_executable(XMControl MACOSX_BUNDLE src/gui/App.mm src/Client.cpp src/gui/AppIcon.icns)
+# App icon; regenerate with scripts/make-icon.mm.
+set_source_files_properties(src/gui/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(src/gui/App.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_compile_definitions(XMControl PRIVATE MDR_PLATFORM_MACOS)
 target_link_libraries(XMControl PRIVATE mdr "-framework AppKit" "-framework Carbon" "-framework ServiceManagement")
 set_target_properties(XMControl PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/Info.plist")
 add_dependencies(XMControl sonyxmctl)
-add_custom_command(TARGET XMControl POST_BUILD
+# A target, not POST_BUILD: POST_BUILD only runs on relink, so a changed
+# resource or helper alone would leave a stale signature.
+add_custom_target(XMControlBundle ALL DEPENDS XMControl
     COMMAND rm -rf "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers"
     COMMAND mkdir -p "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers"
     COMMAND cp -R "$<TARGET_BUNDLE_DIR:sonyxmctl>" "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers/"
