@@ -1,0 +1,52 @@
+# Push a tag like v1.0.0 -> builds a universal SonyXM.app and attaches
+# SonyXM.zip to a GitHub Release. install.sh downloads the latest one.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (universal, macOS 13+)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          cmake --build build -j
+
+      - name: Stamp version and package
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          case "$ver" in [0-9]*) ;; *) ver="0.0.0-dev" ;; esac
+          app=build/SonyXM.app
+          for plist in "$app/Contents/Info.plist" "$app/Contents/Helpers/sonyxmctl.app/Contents/Info.plist"; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $ver" "$plist" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $ver" "$plist"
+          done
+          # Re-sign inside-out after the plist edits.
+          codesign -s - -f "$app/Contents/Helpers/sonyxmctl.app"
+          codesign -s - -f "$app"
+          codesign -v --deep "$app"
+          ditto -c -k --keepParent "$app" SonyXM.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" SonyXM.zip --title "SonyXM $GITHUB_REF_NAME" --generate-notes ||
+            gh release upload "$GITHUB_REF_NAME" SonyXM.zip --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonyXM
+          path: SonyXM.zip
