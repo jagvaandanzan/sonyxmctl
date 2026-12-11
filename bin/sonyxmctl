@@ -4,10 +4,17 @@
 # (required for classic Bluetooth on macOS 26+); this wrapper starts it on demand
 # and then forwards commands over a Unix socket via the fast, Bluetooth-free
 # `client` mode.
-# Usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop> [target]
+# Usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop|status> [target]
+#        sonyxmctl set <ambient|voice|cinema|eq|eqbands|clearbass> VALUE
+# Running the .app with no arguments (e.g. from Finder) opens the menu bar app.
+# The repo's own build, else the helper inside an installed SonyXM.app.
 APP="$(cd "$(dirname "$0")/.." && pwd)/build/sonyxmctl.app"
+for a in "$APP" /Applications/SonyXM.app/Contents/Helpers/sonyxmctl.app \
+         "$HOME/Applications/SonyXM.app/Contents/Helpers/sonyxmctl.app"; do
+    [ -d "$a" ] && { APP="$a"; break; }
+done
 BIN="$APP/Contents/MacOS/sonyxmctl"
-[ -d "$APP" ] || { echo "error: $APP not built - run: cmake -B build && cmake --build build" >&2; exit 1; }
+[ -d "$APP" ] || { echo "error: sonyxmctl.app not found - install SonyXM or run: cmake -B build && cmake --build build" >&2; exit 1; }
 
 # Daemon and client must agree on the socket path.
 SOCK="${SONYXMCTL_SOCK:-$HOME/.sonyxmctl.sock}"
@@ -26,15 +33,30 @@ if [ "$cmd" = "stop" ]; then
     exit 0
 fi
 
+# `status` only reports; it never starts the daemon.
+if [ "$cmd" = "status" ]; then
+    "$BIN" client status; rc=$?
+    [ "$rc" -eq 3 ] && { echo "daemon not running"; exit 0; }
+    exit "$rc"
+fi
+
 if [ -z "$cmd" ]; then
-    echo "usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop> [target]" >&2
+    echo "usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop|status> [target]" >&2
+    echo "       sonyxmctl set <ambient|voice|cinema|eq|eqbands|clearbass> VALUE" >&2
     exit 2
 fi
 
-target="${2:-$SONYXMCTL_DEVICE}"
+# `set KEY VALUE` takes no target argument (the daemon's, or $SONYXMCTL_DEVICE).
+if [ "$cmd" = "set" ]; then
+    set -- "$@"
+    target="$SONYXMCTL_DEVICE"
+else
+    target="${2:-$SONYXMCTL_DEVICE}"
+    set -- "$cmd"
+fi
 
-# Fast path: forward to a running daemon.
-out=$("$BIN" client "$cmd"); rc=$?
+# Fast path: forward to a running daemon (the menu bar app uses the same one).
+out=$("$BIN" client "$@"); rc=$?
 
 # rc == 3 means no daemon is listening yet: start it and retry.
 if [ "$rc" -eq 3 ]; then
@@ -44,15 +66,17 @@ if [ "$rc" -eq 3 ]; then
     fi
     # Launch the daemon via LaunchServices (classic Bluetooth needs an .app).
     # Its log lands in ~/.sonyxmctl.log for debugging.
-    open "$APP" --stderr "$HOME/.sonyxmctl.log" --args daemon "$target"
-    # Wait for it to bind the socket (it binds before connecting Bluetooth).
+    # -n: a separate instance, even if the menu bar app (same bundle) is running.
+    open -n "$APP" --stderr "$HOME/.sonyxmctl.log" --args daemon "$target"
+    # Wait for it to answer (it listens before connecting Bluetooth; the socket
+    # file appears a moment before it accepts, so probe rather than test -S).
     i=0
-    while [ ! -S "$SOCK" ]; do
+    while ! "$BIN" client ping >/dev/null 2>&1; do
         i=$((i + 1))
         [ "$i" -ge 50 ] && { echo "error: daemon did not start" >&2; exit 1; }
         sleep 0.1
     done
-    out=$("$BIN" client "$cmd"); rc=$?
+    out=$("$BIN" client "$@"); rc=$?
 fi
 
 [ -n "$out" ] && printf '%s\n' "$out"

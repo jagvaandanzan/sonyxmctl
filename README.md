@@ -10,7 +10,12 @@ sonyxmctl off AA:BB:CC:DD:EE:FF
 sonyxmctl cinema AA:BB:CC:DD:EE:FF    # toggle Cinema (spatial upmix) on/off
 sonyxmctl list                        # find your headphones' MAC address
 sonyxmctl stop                        # stop the background daemon, release the headphones
+sonyxmctl status                      # battery, mode, EQ... (key=value lines)
+sonyxmctl set ambient 12              # ambient level 1-20 (also: voice 0|1, cinema 0|1,
+sonyxmctl set eq 49                   #   eq PRESET_ID, eqbands 0,1,2,..., clearbass N)
 ```
+
+Or use the menu bar app, **SonyXM**, for the same things with recordable global shortcuts and an equalizer window (see below).
 
 The first press starts a small background daemon that stays connected to the headphones, so every press after it is **near-instant** (~0.5 s instead of ~4–5 s).
 
@@ -18,7 +23,18 @@ Tested with the **WH-1000XM6** on macOS 26 (Tahoe). Any device supported by [Son
 
 ## Install
 
-Requirements: Xcode Command Line Tools, CMake ≥ 3.31 (`brew install cmake`).
+```sh
+curl -fsSL https://raw.githubusercontent.com/jagvaandanzan/sonyxmctl/main/install.sh | sh
+```
+
+That's it: it puts **SonyXM.app** in /Applications and opens it. Click the headphones icon in the menu bar → **Settings…** → pick your headphones and record your shortcuts. Allow Bluetooth when macOS asks. Run the same command again to update.
+
+<details>
+<summary>Manual download, or build from source</summary>
+
+**Manual:** download `SonyXM.zip` from [Releases](https://github.com/jagvaandanzan/sonyxmctl/releases/latest), unzip it and drag **SonyXM** to Applications. The app isn't notarized, so macOS blocks the first open of a browser download. Go to *System Settings → Privacy & Security* and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/SonyXM.app`). The install script avoids this.
+
+**From source:** you need the Xcode Command Line Tools and CMake ≥ 3.31 (`brew install cmake`).
 
 ```sh
 git clone https://github.com/jagvaandanzan/sonyxmctl.git
@@ -27,16 +43,32 @@ cmake -B build
 cmake --build build
 ```
 
-This fetches `SonyHeadphonesClient` at a pinned commit, applies a small [macOS 26 patch](patches/macos26-rfcomm.patch), and produces `build/sonyxmctl.app` plus nothing else. Use the `bin/sonyxmctl` wrapper to run it:
+This fetches `SonyHeadphonesClient` at a pinned commit, applies a small [macOS 26 patch](patches/macos26-rfcomm.patch), and produces `build/SonyXM.app` (the menu bar app) and `build/sonyxmctl.app` (the CLI's helper).
+</details>
+
+### Command line
+
+`bin/sonyxmctl` uses the repo's build, or else the helper inside an installed SonyXM.app:
 
 ```sh
 ./bin/sonyxmctl list                          # find your MAC address
 ./bin/sonyxmctl cycle 80:99:E7:FF:37:58       # try it (use YOUR MAC)
 ```
 
-First run: macOS will ask to let the app (or your terminal) use **Bluetooth** — allow it. If a run dies instantly with no output, grant your terminal Bluetooth access in *System Settings → Privacy & Security → Bluetooth*.
+First run: macOS will ask to let the app (or your terminal) use **Bluetooth**. Allow it. If a run dies instantly with no output, grant your terminal Bluetooth access in *System Settings → Privacy & Security → Bluetooth*.
 
-## Bind it to a keyboard shortcut
+## Menu bar app (SonyXM)
+
+Installed by the script above (or built at `build/SonyXM.app`):
+
+- **Settings…** → pick your headphones, then click a shortcut button and press keys to record it. Actions: switch NC ↔ Ambient, Noise Cancelling, Ambient, Off, Focus on Voice, Cinema, next EQ preset. Shortcuts work from any app, with no Accessibility permission. Press ⌫ while recording to remove one.
+- The menu shows the model, battery and current mode, and has the ambient level slider, Focus on Voice, Cinema and EQ presets. **Equalizer → Customize…** opens the band sliders. On the XM6, moving a slider switches the headphones to the *Manual* preset.
+- **Disconnect** releases the headphones for the phone app. The next shortcut reconnects. **Quit** releases them too.
+- *Open at login* is in Settings.
+
+The app uses the same background daemon as the CLI (it carries its own copy of `sonyxmctl.app`), so the two work together. If you use the app, you can delete the Shortcuts-app hotkeys below.
+
+## Bind it to a keyboard shortcut (without the app)
 
 1. Open the **Shortcuts** app → new shortcut → add a **Run Shell Script** action:
    ```sh
@@ -89,3 +121,7 @@ Also included: an experimental **BLE (GATT) backend** (`src/BLEConnection.mm`, u
 ## License
 
 MIT. The fetched SonyHeadphonesClient sources retain their own [MIT license](https://github.com/mos9527/SonyHeadphonesClient/blob/rewrite/LICENSE).
+
+## Releasing
+
+Push a tag (`git tag v1.0.0 && git push origin v1.0.0`). The `release` workflow builds a universal (Apple Silicon + Intel, macOS 13+) `SonyXM.app` and attaches `SonyXM.zip` to a GitHub Release, which is what `install.sh` downloads.

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <cerrno>
 #include <csignal>
@@ -31,6 +32,7 @@
 #include <mdr/Headphones.hpp>
 
 #include "BLEConnection.h"
+#include "Client.h"
 
 using Clock = std::chrono::steady_clock;
 
@@ -203,15 +205,135 @@ static bool applyMode(mdr::MDRHeadphones& hp, MDRConnection* conn, const char* c
     return true;
 }
 
-// Where the daemon listens and the client connects. Overridable so multiple
-// devices / test runs can coexist; defaults to a stable per-user path.
-static std::string socketPath()
+// Push every dirty property to the device. `label` becomes the reply on success.
+static bool commitDirty(mdr::MDRHeadphones& hp, MDRConnection* conn, const std::string& label, std::string& resp)
 {
-    if (const char* s = getenv("SONYXMCTL_SOCK"); s && *s)
+    if (!hp.IsDirty())
+    {
+        resp = "already " + label;
+        return true;
+    }
+    if (hp.Invoke(hp.RequestCommitV2()) != MDR_RESULT_OK ||
+        pump(hp, conn, MDR_HEADPHONES_TASK_COMMIT_OK, 2500))
+    {
+        resp = "error: commit failed";
+        return false;
+    }
+    resp = label;
+    return true;
+}
+
+// `set <key> <value>`: adjust one setting. Returns false with resp "error: ..."
+// for bad input too - the caller tells those apart from link failures via
+// `badInput` (no point reconnecting over a typo).
+static bool applySet(mdr::MDRHeadphones& hp, MDRConnection* conn, const std::string& args, std::string& resp,
+                     bool& badInput)
+{
+    badInput = false;
+    auto sp = args.find(' ');
+    std::string key = args.substr(0, sp);
+    std::string val = sp == std::string::npos ? "" : args.substr(sp + 1);
+    auto bad = [&](const char* why) {
+        badInput = true;
+        resp = std::string("error: ") + why;
+        return false;
+    };
+    auto toInt = [](const std::string& s, int& out) {
+        char* end = nullptr;
+        long v = strtol(s.c_str(), &end, 10);
+        if (s.empty() || *end)
+            return false;
+        out = static_cast<int>(v);
+        return true;
+    };
+    int n = 0;
+
+    if (key == "ambient") // ambient sound level, 1..20
+    {
+        if (!toInt(val, n) || n < 1 || n > 20)
+            return bad("ambient level must be 1..20");
+        hp.mNcAsmAmbientLevel.desired = n;
+    }
+    else if (key == "voice") // focus on voice (ambient mode)
+    {
+        if (val != "0" && val != "1")
+            return bad("voice must be 0 or 1");
+        hp.mNcAsmFocusOnVoice.desired = val == "1";
+    }
+    else if (key == "cinema")
+    {
+        if (val != "0" && val != "1")
+            return bad("cinema must be 0 or 1");
+        hp.mUpmixCinemaEnabled.desired = val == "1";
+    }
+    else if (key == "eq") // preset id (decimal), see EqPresetId
+    {
+        if (!toInt(val, n) || n < 0 || n > 0xFF)
+            return bad("eq preset must be 0..255");
+        hp.mEqPresetId.desired = static_cast<mdr::v2::t1::EqPresetId>(n);
+    }
+    else if (key == "eqbands") // comma-separated band gains
+    {
+        std::vector<int> bands;
+        size_t pos = 0;
+        while (pos <= val.size())
+        {
+            auto comma = val.find(',', pos);
+            std::string tok = val.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+            if (!toInt(tok, n))
+                return bad("eqbands must be comma-separated integers");
+            bands.push_back(n);
+            if (comma == std::string::npos)
+                break;
+            pos = comma + 1;
+        }
+        size_t want = hp.mEqConfig.current.size();
+        if (want != 5 && want != 10)
+            return bad("equalizer not available on this device");
+        if (bands.size() != want)
+            return bad(want == 5 ? "eqbands needs 5 values" : "eqbands needs 10 values");
+        int lim = want == 5 ? 10 : 6;
+        for (int b : bands)
+            if (b < -lim || b > lim)
+                return bad(want == 5 ? "eq band gain must be -10..10" : "eq band gain must be -6..6");
+        hp.mEqConfig.desired.assign(bands.begin(), bands.end());
+    }
+    else if (key == "clearbass")
+    {
+        if (!toInt(val, n) || n < -10 || n > 10)
+            return bad("clearbass must be -10..10");
+        hp.mEqClearBass.desired = n;
+    }
+    else
+        return bad("unknown setting (ambient|voice|cinema|eq|eqbands|clearbass)");
+
+    return commitDirty(hp, conn, key + " " + val, resp);
+}
+
+// One `key=value` per line - consumed by the GUI and `sonyxmctl status`.
+static std::string statusReport(const std::optional<mdr::MDRHeadphones>& hp, bool connected, const char* target)
+{
+    using enum mdr::v2::t1::NcAsmMode;
+    std::string s = std::string("target=") + target + "\nconnected=" + (connected && hp ? "1" : "0");
+    if (!connected || !hp)
         return s;
-    if (const char* home = getenv("HOME"); home && *home)
-        return std::string(home) + "/.sonyxmctl.sock";
-    return "/tmp/sonyxmctl.sock";
+    const auto& h = *hp;
+    auto kv = [&](const char* k, const std::string& v) { s += std::string("\n") + k + "=" + v; };
+    kv("model", h.mModelName);
+    kv("battery", std::to_string(h.mBatteryL.level));
+    kv("charging", h.mBatteryL.charging == mdr::v2::t1::BatteryChargingStatus::CHARGING ? "1" : "0");
+    kv("mode", !h.mNcAsmEnabled.current ? "off" : h.mNcAsmMode.current == NC ? "nc" : "ambient");
+    kv("ambient", std::to_string(h.mNcAsmAmbientLevel.current));
+    kv("voice", h.mNcAsmFocusOnVoice.current ? "1" : "0");
+    kv("cinema", h.mUpmixCinemaEnabled.current ? "1" : "0");
+    kv("eqavail", h.mEqAvailable.current ? "1" : "0");
+    kv("eq", std::to_string(static_cast<int>(h.mEqPresetId.current)));
+    std::string bands;
+    for (size_t i = 0; i < h.mEqConfig.current.size(); ++i)
+        bands += (i ? "," : "") + std::to_string(h.mEqConfig.current[i]);
+    kv("eqbands", bands);
+    kv("clearbass", std::to_string(h.mEqClearBass.current));
+    return s;
 }
 
 static bool fillSockAddr(sockaddr_un& addr, const std::string& path)
@@ -228,59 +350,16 @@ static bool fillSockAddr(sockaddr_un& addr, const std::string& path)
 }
 
 // ---- client: talk to a running daemon ----------------------------------------
-// Exit codes: 0 = ok (mode printed), 1 = daemon returned an error,
+// Exit codes: 0 = ok (reply printed), 1 = daemon returned an error,
 //             3 = no daemon reachable (caller should start one).
-static int runClient(const char* cmd)
+static int runClient(const std::string& cmd)
 {
-    std::string path = socketPath();
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0)
-        return 3;
-
-    sockaddr_un addr{};
-    if (!fillSockAddr(addr, path))
-    {
-        close(fd);
-        return 3;
-    }
-    // The first command may trigger a fresh Bluetooth connect+init in the daemon.
-    timeval tv{30, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-
-    if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
-    {
-        close(fd);
-        return 3;
-    }
-
-    std::string line = std::string(cmd) + "\n";
-    if (write(fd, line.data(), line.size()) < 0)
-    {
-        close(fd);
-        return 3;
-    }
-
     std::string resp;
-    char buf[256];
-    ssize_t n;
-    while ((n = read(fd, buf, sizeof(buf))) > 0)
-        resp.append(buf, static_cast<size_t>(n));
-    close(fd);
-
-    while (!resp.empty() && (resp.back() == '\n' || resp.back() == '\r'))
-        resp.pop_back();
-    if (resp.empty())
-    {
-        fprintf(stderr, "error: no response from daemon\n");
-        return 1;
-    }
-    if (resp.rfind("error:", 0) == 0)
-    {
-        fprintf(stderr, "%s\n", resp.c_str());
-        return 1;
-    }
-    printf("%s\n", resp.c_str());
-    return 0;
+    int rc = clientRequest(cmd, resp);
+    if (rc == 3)
+        return 3;
+    fprintf(rc == 0 ? stdout : stderr, "%s\n", resp.c_str());
+    return rc;
 }
 
 // ---- daemon: hold one connection open and serve commands ---------------------
@@ -413,7 +492,7 @@ static int runDaemon(const char* target, const char* serviceUUID)
             if (connected)
             {
                 dlog("connected");
-                lastProbe = Clock::now();
+                lastProbe = Clock::now() - kProbe; // sync now: init doesn't fetch battery
             }
             else
             {
@@ -466,8 +545,14 @@ static int runDaemon(const char* target, const char* serviceUUID)
         {
             resp = connected ? "ready" : "idle";
         }
-        else if (line == "nc" || line == "ambient" || line == "off" || line == "cycle" || line == "cinema")
+        else if (line == "status")
         {
+            resp = statusReport(hp, connected, target);
+        }
+        else if (line == "nc" || line == "ambient" || line == "off" || line == "cycle" || line == "cinema" ||
+                 line.rfind("set ", 0) == 0)
+        {
+            bool isSet = line.rfind("set ", 0) == 0;
             // The device wedges a held link every minute or two (stops ACKing) and
             // takes a few seconds to accept a fresh connect afterwards. A press
             // must absorb all of that: keep reconnect+apply cycling until the
@@ -479,8 +564,12 @@ static int runDaemon(const char* target, const char* serviceUUID)
                 std::string err;
                 if (!connected)
                     connected = connectInit(conn, target, serviceUUID, hp, err, 1);
-                if (connected && applyMode(*hp, conn, line.c_str(), resp))
+                bool badInput = false;
+                if (connected && (isSet ? applySet(*hp, conn, line.substr(4), resp, badInput)
+                                        : applyMode(*hp, conn, line.c_str(), resp)))
                     break; // success (resp holds the mode or "already ...")
+                if (badInput)
+                    break; // the request itself is wrong; the link is fine
                 if (connected)
                 {
                     // Apply failed - the link wedged mid-command. Reconnect fresh.
@@ -546,12 +635,16 @@ int main(int argc, char** argv)
     // Fast path: forward a command to a running daemon (no Bluetooth here).
     if (!strcmp(mode, "client"))
     {
-        const char* cmd = argc > 2 ? argv[2] : "";
-        if (strcmp(cmd, "nc") && strcmp(cmd, "ambient") && strcmp(cmd, "off") &&
-            strcmp(cmd, "cycle") && strcmp(cmd, "cinema") && strcmp(cmd, "ping") &&
-            strcmp(cmd, "stop") && strcmp(cmd, "quit"))
+        std::string cmd;
+        for (int i = 2; i < argc; ++i)
+            cmd += (i > 2 ? " " : "") + std::string(argv[i]);
+        static const char* kCmds[] = {"nc", "ambient", "off", "cycle", "cinema", "ping", "status", "stop", "quit"};
+        bool ok = cmd.rfind("set ", 0) == 0;
+        for (const char* c : kCmds)
+            ok |= cmd == c;
+        if (!ok)
         {
-            fprintf(stderr, "usage: sonyxmctl client <nc|ambient|off|cycle|cinema|ping|stop>\n");
+            fprintf(stderr, "usage: sonyxmctl client <nc|ambient|off|cycle|cinema|ping|status|stop|set KEY VALUE>\n");
             return 2;
         }
         return runClient(cmd);
