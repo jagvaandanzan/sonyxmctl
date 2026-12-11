@@ -1,4 +1,6 @@
-# sonyxmctl
+# sonyxmctl / XMControl
+
+> **Beta.** Tested on the **WH-1000XM6** with **macOS 26 (Tahoe)**. Other XM5/XM6-era models and macOS 13–15 should work but haven't been tested yet. If you try one, please [open an issue](https://github.com/jagvaandanzan/sonyxmctl/issues) and say what worked and what didn't. Include your model, macOS version and `~/.sonyxmctl.log`.
 
 Switch your Sony headphones' listening mode (Noise Cancelling / Ambient Sound / Off) — and toggle Cinema (spatial upmix) — from the macOS command line, or a global keyboard shortcut. No official Sony app exists for the Mac; this fills that gap for the everyday actions.
 
@@ -90,7 +92,8 @@ One `cycle` hotkey toggles between `nc` and `ambient` (it never turns the featur
 - **First press ~5 s, then ~0.5 s per press.** The first press starts a daemon that connects once and stays connected (a periodic keepalive stops the headphones from dropping the idle channel); later presses just talk to it over a Unix socket. The headphones announce each change.
 - **One controller at a time.** Sony firmware accepts a single control connection — and the daemon *holds* it while running. If the [web client](https://mos9527.com/SonyHeadphonesClient/) or the Sound Connect phone app needs to connect, run `sonyxmctl stop` first (and vice versa: if another controller is connected, sonyxmctl times out). It fails harmlessly after ~15 s if the headphones are off.
 - The `.app` + `open` dance is **required**, not cosmetic — see below.
-- The daemon logs to `~/.sonyxmctl.log` — check it first when something misbehaves.
+- The daemon logs to `~/.sonyxmctl.log`. Check it first when something misbehaves. It stays small: past 1 MB it rotates to `~/.sonyxmctl.log.old`, and repeated messages are written once with a count.
+- While the headphones are off or out of range, the daemon retries less and less often, down to once a minute. A shortcut press still connects right away.
 
 ## Why an .app bundle? (macOS 26 notes)
 
@@ -117,6 +120,10 @@ Also included: an experimental **BLE (GATT) backend** (`src/BLEConnection.mm`, u
 
 - [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient) — the protocol implementation (`libmdr`) this tool is built on.
 - [Plutoberth/SonyHeadphonesClient](https://github.com/Plutoberth/SonyHeadphonesClient) — the original reverse-engineering effort.
+
+## Disclaimer
+
+XMControl and sonyxmctl are an independent open-source project. They are not affiliated with, endorsed by or supported by Sony. Sony, WH-1000XM5 and WH-1000XM6 are trademarks of Sony Group Corporation, used here only to say which headphones this works with. The project uses a reverse-engineered protocol, so use it at your own risk.
 
 ## License
 

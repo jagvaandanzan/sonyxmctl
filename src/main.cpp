@@ -26,6 +26,8 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <algorithm>
 
 #include <mdr-c/Connection.h>
 #include <mdr-c/Platform/PlatformMacOS.h>
@@ -366,12 +368,55 @@ static int runClient(const std::string& cmd)
 static volatile sig_atomic_t g_stop = 0;
 static void onSignal(int) { g_stop = 1; }
 
+// The daemon log (~/.sonyxmctl.log, or $SONYXMCTL_LOG). Bounded: it rotates
+// to <log>.old past kLogMax, and a message repeated back-to-back (e.g. the
+// same connect failure while the headphones are off) is written once, then
+// summarized with a count.
+static std::string g_logPath;
+constexpr off_t kLogMax = 1 << 20; // 1 MiB (plus at most one .old of the same)
+
+static void openLog()
+{
+    if (isatty(STDERR_FILENO))
+        return; // run by hand in a terminal: keep stderr there
+    if (const char* l = getenv("SONYXMCTL_LOG"); l && *l)
+        g_logPath = l;
+    else if (const char* home = getenv("HOME"); home && *home)
+        g_logPath = std::string(home) + "/.sonyxmctl.log";
+    else
+        return;
+    freopen(g_logPath.c_str(), "a", stderr);
+    setvbuf(stderr, nullptr, _IOLBF, 0);
+}
+
+static void rotateLogIfBig()
+{
+    struct stat st{};
+    if (g_logPath.empty() || fstat(STDERR_FILENO, &st) != 0 || st.st_size < kLogMax)
+        return;
+    rename(g_logPath.c_str(), (g_logPath + ".old").c_str());
+    freopen(g_logPath.c_str(), "a", stderr);
+    setvbuf(stderr, nullptr, _IOLBF, 0);
+}
+
 static void dlog(const std::string& msg)
 {
+    static std::string last;
+    static long repeats = 0;
+    if (msg == last)
+    {
+        ++repeats;
+        return;
+    }
+    rotateLogIfBig();
     time_t t = time(nullptr);
-    char ts[20];
-    strftime(ts, sizeof(ts), "%H:%M:%S", localtime(&t));
+    char ts[32];
+    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", localtime(&t));
+    if (repeats > 0)
+        fprintf(stderr, "[%s] (previous message repeated %ld more times)\n", ts, repeats);
     fprintf(stderr, "[%s] %s\n", ts, msg.c_str());
+    last = msg;
+    repeats = 0;
 }
 
 static int runDaemon(const char* target, const char* serviceUUID)
@@ -433,6 +478,7 @@ static int runDaemon(const char* target, const char* serviceUUID)
     // link drops, so a press always finds a warm connection. On failure, back
     // off so a powered-off headset doesn't turn the daemon into a busy-loop.
     auto nextReconnect = Clock::now();
+    int failStreak = 0; // consecutive background connect failures
 
     dlog(std::string("daemon up: ") + path + " serving " + target);
 
@@ -492,12 +538,17 @@ static int runDaemon(const char* target, const char* serviceUUID)
             if (connected)
             {
                 dlog("connected");
+                failStreak = 0;
                 lastProbe = Clock::now() - kProbe; // sync now: init doesn't fetch battery
             }
             else
             {
+                // Back off while the headphones are off or away: 5s, 10s, 20s,
+                // 40s, then every 60s. A key press still connects immediately.
                 dlog("connect failed: " + err);
-                nextReconnect = Clock::now() + std::chrono::seconds(5);
+                int delay = std::min(60, 5 << std::min(failStreak, 4));
+                ++failStreak;
+                nextReconnect = Clock::now() + std::chrono::seconds(delay);
             }
         }
 
@@ -589,6 +640,7 @@ static int runDaemon(const char* target, const char* serviceUUID)
                 usleep(500 * 1000); // let the device settle before the next try
             }
             nextReconnect = Clock::now(); // failed press: bg reconnect resumes immediately
+            failStreak = 0;
             lastProbe = Clock::now();     // a served press just proved (or refreshed) the link
         }
         else
@@ -629,6 +681,7 @@ int main(int argc, char** argv)
             fprintf(stderr, "error: daemon needs a target MAC (arg or $SONYXMCTL_DEVICE)\n");
             return 2;
         }
+        openLog();
         return runDaemon(target, classicServiceUUID());
     }
 

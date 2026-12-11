@@ -1048,10 +1048,24 @@ static AppController* gShared;
     modeText.state = [NSUserDefaults.standardUserDefaults boolForKey:kShowModeTextKey] ? NSControlStateValueOn
                                                                                        : NSControlStateValueOff;
 
+    // Footer: version, beta status, and the not-affiliated notice.
+    NSString* version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"dev";
+    NSTextField* about = [NSTextField wrappingLabelWithString:[NSString stringWithFormat:
+        @"XMControl %@ (beta). Tested on WH-1000XM6 with macOS 26.\n"
+        @"An independent open-source project, not affiliated with or endorsed by Sony. "
+        @"Sony and WH-1000XM are trademarks of Sony Group Corporation.", version]];
+    about.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    about.textColor = NSColor.secondaryLabelColor;
+    [about.widthAnchor constraintEqualToConstant:400].active = YES;
+    NSButton* report = [NSButton buttonWithTitle:@"Report a Problem…" target:self action:@selector(reportProblem:)];
+    report.controlSize = NSControlSizeSmall;
+    report.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+
     NSStackView* stack = [NSStackView stackViewWithViews:@[
         section(@"Headphones"), devRow, section(@"Keyboard Shortcuts"), grid, hint, _conflictLabel,
-        section(@"General"), _loginCheckbox, modeText
+        section(@"General"), _loginCheckbox, modeText, about, report
     ]];
+    [stack setCustomSpacing:22 afterView:modeText];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 10;
@@ -1067,6 +1081,11 @@ static AppController* gShared;
         [stack.topAnchor constraintEqualToAnchor:_settings.contentView.topAnchor],
         [stack.bottomAnchor constraintEqualToAnchor:_settings.contentView.bottomAnchor],
     ]];
+}
+
+- (void)reportProblem:(id)sender
+{
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/jagvaandanzan/sonyxmctl/issues"]];
 }
 
 - (void)windowWillClose:(NSNotification*)n
