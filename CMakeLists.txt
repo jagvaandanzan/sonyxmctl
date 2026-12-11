@@ -29,19 +29,19 @@ add_custom_command(TARGET sonyxmctl POST_BUILD
     COMMAND codesign -s - -f "$<TARGET_BUNDLE_DIR:sonyxmctl>"
     COMMENT "Ad-hoc signing sonyxmctl.app")
 
-# SonyXM.app: the menu bar app (hotkeys, EQ, ambient level...). A separate
+# XMControl.app: the menu bar app (hotkeys, EQ, ambient level...). A separate
 # bundle, because LaunchServices hands `open` of an already-running bundle to
 # that instance: one bundle can't be both the daemon and the GUI. It drives the
 # daemon over its socket and carries sonyxmctl.app inside as its helper.
-add_executable(SonyXM MACOSX_BUNDLE src/gui/App.mm src/Client.cpp)
+add_executable(XMControl MACOSX_BUNDLE src/gui/App.mm src/Client.cpp)
 set_source_files_properties(src/gui/App.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-target_compile_definitions(SonyXM PRIVATE MDR_PLATFORM_MACOS)
-target_link_libraries(SonyXM PRIVATE mdr "-framework AppKit" "-framework Carbon" "-framework ServiceManagement")
-set_target_properties(SonyXM PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/Info.plist")
-add_dependencies(SonyXM sonyxmctl)
-add_custom_command(TARGET SonyXM POST_BUILD
-    COMMAND rm -rf "$<TARGET_BUNDLE_DIR:SonyXM>/Contents/Helpers"
-    COMMAND mkdir -p "$<TARGET_BUNDLE_DIR:SonyXM>/Contents/Helpers"
-    COMMAND cp -R "$<TARGET_BUNDLE_DIR:sonyxmctl>" "$<TARGET_BUNDLE_DIR:SonyXM>/Contents/Helpers/"
-    COMMAND codesign -s - -f "$<TARGET_BUNDLE_DIR:SonyXM>"
-    COMMENT "Embedding sonyxmctl.app and ad-hoc signing SonyXM.app")
+target_compile_definitions(XMControl PRIVATE MDR_PLATFORM_MACOS)
+target_link_libraries(XMControl PRIVATE mdr "-framework AppKit" "-framework Carbon" "-framework ServiceManagement")
+set_target_properties(XMControl PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/Info.plist")
+add_dependencies(XMControl sonyxmctl)
+add_custom_command(TARGET XMControl POST_BUILD
+    COMMAND rm -rf "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers"
+    COMMAND mkdir -p "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers"
+    COMMAND cp -R "$<TARGET_BUNDLE_DIR:sonyxmctl>" "$<TARGET_BUNDLE_DIR:XMControl>/Contents/Helpers/"
+    COMMAND codesign -s - -f "$<TARGET_BUNDLE_DIR:XMControl>"
+    COMMENT "Embedding sonyxmctl.app and ad-hoc signing XMControl.app")

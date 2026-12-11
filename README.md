@@ -15,7 +15,7 @@ sonyxmctl set ambient 12              # ambient level 1-20 (also: voice 0|1, cin
 sonyxmctl set eq 49                   #   eq PRESET_ID, eqbands 0,1,2,..., clearbass N)
 ```
 
-Or use the menu bar app, **SonyXM**, for the same things with recordable global shortcuts and an equalizer window (see below).
+Or use the menu bar app, **XMControl**, for the same things with recordable global shortcuts and an equalizer window (see below).
 
 The first press starts a small background daemon that stays connected to the headphones, so every press after it is **near-instant** (~0.5 s instead of ~4–5 s).
 
@@ -27,12 +27,12 @@ Tested with the **WH-1000XM6** on macOS 26 (Tahoe). Any device supported by [Son
 curl -fsSL https://raw.githubusercontent.com/jagvaandanzan/sonyxmctl/main/install.sh | sh
 ```
 
-That's it: it puts **SonyXM.app** in /Applications and opens it. Click the headphones icon in the menu bar → **Settings…** → pick your headphones and record your shortcuts. Allow Bluetooth when macOS asks. Run the same command again to update.
+That's it: it puts **XMControl.app** in /Applications and opens it. Click the headphones icon in the menu bar → **Settings…** → pick your headphones and record your shortcuts. Allow Bluetooth when macOS asks. Run the same command again to update.
 
 <details>
 <summary>Manual download, or build from source</summary>
 
-**Manual:** download `SonyXM.zip` from [Releases](https://github.com/jagvaandanzan/sonyxmctl/releases/latest), unzip it and drag **SonyXM** to Applications. The app isn't notarized, so macOS blocks the first open of a browser download. Go to *System Settings → Privacy & Security* and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/SonyXM.app`). The install script avoids this.
+**Manual:** download `XMControl.zip` from [Releases](https://github.com/jagvaandanzan/sonyxmctl/releases/latest), unzip it and drag **XMControl** to Applications. The app isn't notarized, so macOS blocks the first open of a browser download. Go to *System Settings → Privacy & Security* and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/XMControl.app`). The install script avoids this.
 
 **From source:** you need the Xcode Command Line Tools and CMake ≥ 3.31 (`brew install cmake`).
 
@@ -43,12 +43,12 @@ cmake -B build
 cmake --build build
 ```
 
-This fetches `SonyHeadphonesClient` at a pinned commit, applies a small [macOS 26 patch](patches/macos26-rfcomm.patch), and produces `build/SonyXM.app` (the menu bar app) and `build/sonyxmctl.app` (the CLI's helper).
+This fetches `SonyHeadphonesClient` at a pinned commit, applies a small [macOS 26 patch](patches/macos26-rfcomm.patch), and produces `build/XMControl.app` (the menu bar app) and `build/sonyxmctl.app` (the CLI's helper).
 </details>
 
 ### Command line
 
-`bin/sonyxmctl` uses the repo's build, or else the helper inside an installed SonyXM.app:
+`bin/sonyxmctl` uses the repo's build, or else the helper inside an installed XMControl.app:
 
 ```sh
 ./bin/sonyxmctl list                          # find your MAC address
@@ -57,9 +57,9 @@ This fetches `SonyHeadphonesClient` at a pinned commit, applies a small [macOS 2
 
 First run: macOS will ask to let the app (or your terminal) use **Bluetooth**. Allow it. If a run dies instantly with no output, grant your terminal Bluetooth access in *System Settings → Privacy & Security → Bluetooth*.
 
-## Menu bar app (SonyXM)
+## Menu bar app (XMControl)
 
-Installed by the script above (or built at `build/SonyXM.app`):
+Installed by the script above (or built at `build/XMControl.app`):
 
 - **Settings…** → pick your headphones, then click a shortcut button and press keys to record it. Actions: switch NC ↔ Ambient, Noise Cancelling, Ambient, Off, Focus on Voice, Cinema, next EQ preset. Shortcuts work from any app, with no Accessibility permission. Press ⌫ while recording to remove one.
 - The menu shows the model, battery and current mode, and has the ambient level slider, Focus on Voice, Cinema and EQ presets. **Equalizer → Customize…** opens the band sliders. On the XM6, moving a slider switches the headphones to the *Manual* preset.
@@ -124,4 +124,4 @@ MIT. The fetched SonyHeadphonesClient sources retain their own [MIT license](htt
 
 ## Releasing
 
-Push a tag (`git tag v1.0.0 && git push origin v1.0.0`). The `release` workflow builds a universal (Apple Silicon + Intel, macOS 13+) `SonyXM.app` and attaches `SonyXM.zip` to a GitHub Release, which is what `install.sh` downloads.
+Push a tag (`git tag v1.0.0 && git push origin v1.0.0`). The `release` workflow builds a universal (Apple Silicon + Intel, macOS 13+) `XMControl.app` and attaches `XMControl.zip` to a GitHub Release, which is what `install.sh` downloads.

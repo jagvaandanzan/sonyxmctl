@@ -987,7 +987,7 @@ static AppController* gShared;
                                             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                               backing:NSBackingStoreBuffered
                                                 defer:NO];
-    _settings.title = @"sonyxmctl Settings";
+    _settings.title = @"XMControl Settings";
     _settings.releasedWhenClosed = NO;
     _settings.delegate = self;
 

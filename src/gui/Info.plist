@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.jagvaandanzan.sonyxmctl.menu</string>
+	<string>io.github.jagvaandanzan.sonyxmctl.menu</string><!-- kept from SonyXM: same settings -->
 	<key>CFBundleName</key>
-	<string>SonyXM</string>
+	<string>XMControl</string>
 	<key>CFBundleDisplayName</key>
-	<string>SonyXM</string>
+	<string>XMControl</string>
 	<key>CFBundleExecutable</key>
-	<string>SonyXM</string>
+	<string>XMControl</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -19,6 +19,6 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>SonyXM lists your paired Bluetooth headphones so you can pick which ones to control.</string>
+	<string>XMControl lists your paired Bluetooth headphones so you can pick which ones to control.</string>
 </dict>
 </plist>

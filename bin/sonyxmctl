@@ -7,14 +7,14 @@
 # Usage: sonyxmctl <nc|ambient|off|cycle|cinema|list|stop|status> [target]
 #        sonyxmctl set <ambient|voice|cinema|eq|eqbands|clearbass> VALUE
 # Running the .app with no arguments (e.g. from Finder) opens the menu bar app.
-# The repo's own build, else the helper inside an installed SonyXM.app.
+# The repo's own build, else the helper inside an installed XMControl.app.
 APP="$(cd "$(dirname "$0")/.." && pwd)/build/sonyxmctl.app"
-for a in "$APP" /Applications/SonyXM.app/Contents/Helpers/sonyxmctl.app \
-         "$HOME/Applications/SonyXM.app/Contents/Helpers/sonyxmctl.app"; do
+for a in "$APP" /Applications/XMControl.app/Contents/Helpers/sonyxmctl.app \
+         "$HOME/Applications/XMControl.app/Contents/Helpers/sonyxmctl.app"; do
     [ -d "$a" ] && { APP="$a"; break; }
 done
 BIN="$APP/Contents/MacOS/sonyxmctl"
-[ -d "$APP" ] || { echo "error: sonyxmctl.app not found - install SonyXM or run: cmake -B build && cmake --build build" >&2; exit 1; }
+[ -d "$APP" ] || { echo "error: sonyxmctl.app not found - install XMControl or run: cmake -B build && cmake --build build" >&2; exit 1; }
 
 # Daemon and client must agree on the socket path.
 SOCK="${SONYXMCTL_SOCK:-$HOME/.sonyxmctl.sock}"
